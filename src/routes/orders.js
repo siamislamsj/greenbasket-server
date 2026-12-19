@@ -46,6 +46,6 @@ m.patch('/orders/:id/status',async(req,res)=>{const {status}=z.object({status:z.
 })
 const callbacks=Router()
 callbacks.get('/success',async(req,res)=>{try{const s=await stripeClient().checkout.sessions.retrieve(String(req.query.session_id||''));const batch=await settle(s);res.redirect(config.client+'/payment/'+(s.payment_status==='paid'?'success':'fail')+'?batch='+batch)}catch(e){console.error('Payment callback:',e.message);res.redirect(config.client+'/payment/fail')}})
-callbacks.get('/cancel',async(req,res)=>{try{const result=await cancelStripe(String(req.query.session_id||''));res.redirect(config.client+'/payment/'+result)}catch{res.redirect(config.client+'/payment/fail')}})
+callbacks.get('/cancel',async(req,res)=>{try{const p=await Payment.findById(id(String(req.query.batch||'')));assert(p?.stripeSession,404,'Payment not found.');const result=await cancelStripe(p.stripeSession);res.redirect(config.client+'/payment/'+result)}catch{res.redirect(config.client+'/payment/fail')}})
 callbacks.get('/fail',(req,res)=>res.redirect(config.client+'/payment/fail'))
 export {m as managerOrders, callbacks};export default r

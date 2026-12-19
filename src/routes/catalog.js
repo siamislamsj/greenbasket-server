@@ -1,3 +1,4 @@
+import mongoose from 'mongoose'
 import {Router} from 'express'
 import multer from 'multer'
 import {z} from 'zod'
@@ -18,7 +19,7 @@ r.get('/products',async(req,res)=>{
  if(q.available==='true')where.stock={$gt:0}
  if(q.featured==='true')where.featured=true
  if(q.offers==='true')where.salePrice={$gt:0}
- const agg=[{$match:where.category?{...where,category: new (await import('mongoose')).default.Types.ObjectId(where.category)}:where},{$addFields:{effectivePrice:{$cond:[{$gt:['$salePrice',0]},'$salePrice','$price']}}}]
+ const agg=[{$match:where.category?{...where,category: new mongoose.Types.ObjectId(where.category)}:where},{$addFields:{effectivePrice:{$cond:[{$gt:['$salePrice',0]},'$salePrice','$price']}}}]
  if(q.min!==undefined||q.max!==undefined)agg.push({$match:{effectivePrice:{...(q.min!==undefined?{$gte:q.min}:{}),...(q.max!==undefined?{$lte:q.max}:{})}}})
  const sort={newest:{createdAt:-1},'price-asc':{effectivePrice:1},'price-desc':{effectivePrice:-1},rating:{rating:-1},name:{name:1}}[q.sort];sort._id=1
  const [result]=await Product.aggregate([...agg,{$facet:{items:[{$sort:sort},{$skip:(q.page-1)*q.limit},{$limit:q.limit}],count:[{$count:'n'}]}}])
