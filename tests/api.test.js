@@ -12,8 +12,8 @@ const {calculateTotals}=await import('../src/services/checkout.js')
 let db,category,product,otherProduct,manager,manager2,customer,admin,other
 const password='Password123!'
 before(async()=>{
- db=await MongoMemoryReplSet.create({replSet:{count:1,storageEngine:'wiredTiger'}})
- await mongoose.connect(db.getUri())
+ if(process.env.TEST_MONGODB_URI)await mongoose.connect(process.env.TEST_MONGODB_URI,{dbName:'greenbasket_test_'+Date.now()})
+ else{db=await MongoMemoryReplSet.create({replSet:{count:1,storageEngine:'wiredTiger'}});await mongoose.connect(db.getUri())}
  await Promise.all([User.init(),Store.init(),Category.init(),Product.init(),Coupon.init(),Order.init(),Payment.init()])
  category=await Category.create({name:'Fresh fruit',image:'/images/apple.jpg'})
  await User.create({name:'Admin',email:'admin@test.example',role:'admin',password:await bcrypt.hash(password,8)})
@@ -26,7 +26,7 @@ before(async()=>{
  product=(await manager.post('/api/manager/products').send(data).expect(201)).body
  otherProduct=(await manager2.post('/api/manager/products').send({...data,name:'Banana',price:50,salePrice:0,stock:20}).expect(201)).body
 }, {timeout:180000})
-after(async()=>{await mongoose.disconnect();if(db)await db.stop()})
+after(async()=>{if(process.env.TEST_MONGODB_URI&&mongoose.connection.readyState===1&&mongoose.connection.name.startsWith('greenbasket_test_'))await mongoose.connection.dropDatabase();await mongoose.disconnect();if(db)await db.stop()})
 test('money calculation and per-store delivery',()=>{const g=calculateTotals([{items:[{price:80,quantity:2}]}],10)[0];assert.equal(g.total,204);assert.equal(g.discount,16)})
 test('health, unauthenticated, role boundary, profile/session refresh and valid origin',async()=>{
  await request(app).get('/api/health').expect(200);await request(app).get('/api/customer/cart').expect(401)
