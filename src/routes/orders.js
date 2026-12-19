@@ -21,14 +21,16 @@ async function cancelOrder(o){
  assert(['Pending','Confirmed','Processing'].includes(o.status),409,'Order can no longer be cancelled.')
  const p=await Payment.findById(o.batch)
  if(o.method==='Stripe'&&p.status==='Unpaid'){assert(p.stripeSession,409,'Payment initialization pending. Please retry.');await cancelStripe(p.stripeSession);const newer=await Order.findById(o._id);assert(newer.status==='Cancelled',409,'Payment completed; retry cancellation.');return newer}
+ let refundId;
  if(o.method==='Stripe'&&o.paymentStatus==='Paid'){
    assert(p.paymentIntent,409,'Payment reference missing. Contact support.')
-   // Stripe idempotency prevents a duplicate refund if the database update must be retried.
-   const refund=await stripeClient().refunds.create({payment_intent:p.paymentIntent,amount:Math.round(o.total*100)},{idempotencyKey:'gb-refund-'+o._id})
-   assert(['succeeded','pending'].includes(refund.status),409,'Refund could not be initiated.')
+   // Lock fulfillment during refund; idempotency allows safe retries.
+   const locked=await Order.findOneAndUpdate({_id:o._id,status:{\$in:['Pending','Confirmed','Processing']}},{\$set:{cancelLock:true}},{new:true});assert(locked,409,'Order status has changed.')
+   let refund=await stripeClient().refunds.create({payment_intent:p.paymentIntent,amount:Math.round(o.total*100)},{idempotencyKey:'gb-refund-'+o._id});refund=await stripeClient().refunds.retrieve(refund.id);
+   assert(refund.status==='succeeded',409,'Refund is not confirmed. Please retry cancellation or contact support.');refundId=refund.id
  }
  return transaction(async s=>{
-  const order=await Order.findOneAndUpdate({_id:o._id,status:{$in:['Pending','Confirmed','Processing']}},{$set:{status:'Cancelled',cancelledAt:new Date(),...(o.paymentStatus==='Paid'?{paymentStatus:'Refunded'}:{})}},{new:true,session:s});assert(order,409,'Order status has changed.')
+  const order=await Order.findOneAndUpdate({_id:o._id,status:{$in:['Pending','Confirmed','Processing']}},{$set:{status:'Cancelled',cancelLock:false,cancelledAt:new Date(),...(o.paymentStatus==='Paid'?{paymentStatus:'Refunded',refundId}:{})}},{new:true,session:s});assert(order,409,'Order status has changed.')
   for(const line of order.items)await Product.updateOne({_id:line.product},{$inc:{stock:line.quantity}},{session:s})
   const other=await Order.find({batch:o.batch,status:{$ne:'Cancelled'}}).session(s)
   if(!other.length){const payment=await Payment.findById(o.batch).session(s);payment.status=o.paymentStatus==='Paid'?'Refunded':'Cancelled';if(payment.coupon&&!payment.couponReleased){await Coupon.updateOne({_id:payment.coupon,used:{$gt:0}},{$inc:{used:-1}},{session:s});payment.couponReleased=true}await payment.save({session:s})}
@@ -40,7 +42,7 @@ const m=Router();m.use(auth,roles('manager'),managerStore)
 m.get('/orders',async(req,res)=>res.json(await Order.find({store:req.store._id}).populate('customer','name email').sort('-createdAt')))
 m.patch('/orders/:id/status',async(req,res)=>{const {status}=z.object({status:z.enum(['Confirmed','Processing','Ready for Delivery','Out for Delivery','Delivered','Cancelled'])}).parse(req.body);const o=await Order.findOne({_id:id(req.params.id),store:req.store._id});assert(o,404,'Order not found.');assert(steps[o.status]?.includes(status),409,'Invalid order status transition.')
  if(status==='Cancelled')return res.json(await cancelOrder(o))
- assert(o.method==='COD'||o.paymentStatus==='Paid',409,'Wait for confirmed payment.')
+ assert(!o.cancelLock,409,'Cancellation is being processed.');assert(o.method==='COD'||o.paymentStatus==='Paid',409,'Wait for confirmed payment.')
  const updated=await transaction(async s=>{const changes={status};if(status==='Delivered'&&o.method==='COD'){changes.paymentStatus='Paid';changes.paidAt=new Date()};const doc=await Order.findOneAndUpdate({_id:o._id,status:o.status},{$set:changes},{new:true,session:s});assert(doc,409,'Order has changed.')
  if(status==='Delivered'&&o.method==='COD'){const others=await Order.find({batch:o.batch,status:{$ne:'Cancelled'}}).session(s);if(others.every(x=>x.paymentStatus==='Paid'))await Payment.updateOne({_id:o.batch},{$set:{status:'Paid',paidAt:new Date(),amount:others.reduce((total,x)=>total+x.total,0)}},{session:s})}return doc});res.json(updated)
 })
