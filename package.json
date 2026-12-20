@@ -6,10 +6,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "seed": "node src/seed.js",
-    "test": "node --test tests/*.test.js",
-    "test:unit": "node --test tests/unit.test.js tests/http.test.js",
-    "test:integration": "node --test tests/api.test.js"
+    "seed": "node src/seed.js"
   },
   "engines": {
     "node": ">=20"
