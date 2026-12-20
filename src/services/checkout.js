@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { Cart, Product, Store, Coupon, Order, Payment } from "../models.js";
 import { assert, money, transaction } from "../utils.js";
-const deliveryPerStore = 60;
+import { config } from "../config.js";
+const deliveryPerStore = config.deliveryFee;
 export function effectivePrice(product) {
   if (product.salePrice > 0) {
     return product.salePrice;

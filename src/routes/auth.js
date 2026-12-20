@@ -211,7 +211,7 @@ router.post("/forgot-password", async (req, res) => {
     await transport.sendMail({
       from: process.env.SMTP_FROM,
       to: address,
-      subject: "Reset your GreenBasket password",
+      subject: "Reset your " + config.brandName + " password",
       text:
         "Reset your password within 30 minutes: " +
         config.client +

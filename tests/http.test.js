@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { test } from "node:test";
 import request from "supertest";
 process.env.JWT_SECRET = "unit-http-test-only-secret-at-least-32-chars";
@@ -16,6 +17,11 @@ test("HTTP health and unknown endpoint", async () => {
     });
   await request(app).get("/api/missing").expect(404);
 });
+test("readiness returns 503 when no database is connected", async () => {
+  const result = await request(app).get("/api/ready").expect(503);
+  assert.deepEqual(result.body, { status: "unavailable" });
+});
+
 test("Protected APIs reject missing session and invalid origin", async () => {
   await request(app).get("/api/customer/cart").expect(401);
   await request(app).get("/api/admin/users").expect(401);

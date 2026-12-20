@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
@@ -76,9 +77,16 @@ app.use(
 app.get("/api/health", (req, res) =>
   res.json({
     status: "ok",
-    name: "GreenBasket",
+    name: config.brandName,
   }),
 );
+app.get("/api/ready", (req, res) => {
+  const ready = mongoose.connection.readyState === 1;
+  res.set("Cache-Control", "no-store");
+  res
+    .status(ready ? 200 : 503)
+    .json({ status: ready ? "ready" : "unavailable" });
+});
 app.use(
   "/api/auth",
   rateLimit({

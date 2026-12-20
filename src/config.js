@@ -1,5 +1,7 @@
 import "dotenv/config";
 export const config = {
+  brandName: process.env.APP_NAME?.trim() || "GreenBasket",
+  deliveryFee: Number(process.env.DELIVERY_FEE_BDT?.trim() || 60),
   port: Number(process.env.PORT || 5000),
   db: process.env.MONGODB_URI,
   jwt: process.env.JWT_SECRET,
@@ -24,6 +26,13 @@ export const validateConfig = () => {
     throw new Error(
       "Set MONGODB_URI and a random JWT_SECRET (32+ characters).",
     );
+  }
+  if (
+    !Number.isFinite(config.deliveryFee) ||
+    config.deliveryFee < 0 ||
+    config.deliveryFee > 10000
+  ) {
+    throw new Error("DELIVERY_FEE_BDT must be between 0 and 10000.");
   }
   if (!["lax", "strict", "none"].includes(config.sameSite)) {
     throw new Error("Invalid COOKIE_SAME_SITE");

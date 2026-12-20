@@ -66,6 +66,17 @@ customerRouter.get("/orders", async (req, res) =>
     }).sort("-createdAt"),
   ),
 );
+customerRouter.get("/orders/:id/receipt", async (req, res) => {
+  const order = await Order.findOne({
+    _id: id(req.params.id),
+    customer: req.user._id,
+  }).select(
+    "number storeName delivery items subtotal discount deliveryFee total method paymentStatus status createdAt",
+  );
+  assert(order, 404, "Order not found.");
+  res.set("Cache-Control", "private, no-store");
+  res.json(order);
+});
 customerRouter.get("/payments/:id", async (req, res) => {
   const payment = await Payment.findOne({
     _id: id(req.params.id),
@@ -249,15 +260,16 @@ customerRouter.patch("/orders/:id/cancel", async (req, res) => {
 });
 const managerRouter = Router();
 managerRouter.use(auth, roles("manager"), managerStore);
-managerRouter.get("/orders", async (req, res) =>
+managerRouter.get("/orders", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   res.json(
     await Order.find({
       store: req.store._id,
     })
       .populate("customer", "name email")
       .sort("-createdAt"),
-  ),
-);
+  );
+});
 managerRouter.patch("/orders/:id/status", async (req, res) => {
   const { status } = z
     .object({

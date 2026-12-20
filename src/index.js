@@ -7,5 +7,5 @@ await mongoose.connect(config.db, {
 });
 console.log("MongoDB connected");
 app.listen(config.port, () =>
-  console.log("GreenBasket API listening on " + config.port),
+  console.log(config.brandName + " API listening on " + config.port),
 );

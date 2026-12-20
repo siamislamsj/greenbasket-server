@@ -23,10 +23,10 @@ Express, Mongoose, dotenv, bcryptjs, jsonwebtoken, cookie-parser, CORS, helmet, 
 - Without credentials these third-party features report configuration errors, not simulated success. Cash on delivery works without payment keys once MongoDB is configured.
 
 ## API map
-- /api/health
+- /api/health (process) and /api/ready (MongoDB connection status)
 - /api/auth/register, login, google, logout, me, profile, forgot-password, reset-password
 - /api/categories, stores, products, products/:id, products/:id/reviews, media/:id
-- /api/customer/cart, wishlist, checkout/quote, checkout, orders, orders/:id/cancel, payments/:id, products/:id/reviews
+- /api/customer/cart, wishlist, checkout/quote, checkout, orders, orders/:id/receipt, orders/:id/cancel, payments/:id, products/:id/reviews
 - /api/manager/store, upload, products, products/:id, orders, orders/:id/status
 - /api/admin/users, users/:id, stores, stores/:id, categories, categories/:id, products, products/:id, orders, transactions, coupons, coupons/:id
 - /api/analytics/admin, /manager, /customer
@@ -45,3 +45,5 @@ npm test — all tests.
 Push this backend repository separately. Deploy to Render or a similar Node host. Use npm ci --omit=dev and npm start. Set NODE_ENV=production, MONGODB_URI, strong JWT_SECRET, CLIENT_URL and PUBLIC_SERVER_URL. Set credential-related variables through the host's dashboard. Use COOKIE_SAME_SITE=lax with a first-party frontend proxy; if direct cross-site requests are necessary, use COOKIE_SAME_SITE=none and HTTPS. Test login reload, authorization, CORS, order placement, Stripe callbacks and the health endpoint on the actual hosted service.
 
 Do not commit .env, credentials, database connection strings or secrets.
+
+For a branded deployment, APP_NAME names the API, demo accounts and payment description. DELIVERY_FEE_BDT sets the fee per store and defaults to 60. Real orders must never be written to the disposable demo database.

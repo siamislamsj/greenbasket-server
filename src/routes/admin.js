@@ -158,14 +158,15 @@ router.delete("/categories/:id", async (req, res) => {
     message: "Category removed.",
   });
 });
-router.get("/orders", async (req, res) =>
+router.get("/orders", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   res.json(
     await Order.find()
       .populate("customer", "name email")
       .sort("-createdAt")
       .limit(500),
-  ),
-);
+  );
+});
 router.get("/transactions", async (req, res) => {
   const status = z
     .enum(["Unpaid", "Paid", "Failed", "Cancelled", "Refunded"])

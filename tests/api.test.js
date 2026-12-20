@@ -156,6 +156,8 @@ test("money calculation and per-store delivery", () => {
 });
 test("health, unauthenticated, role boundary, profile/session refresh and valid origin", async () => {
   await request(app).get("/api/health").expect(200);
+  const ready = await request(app).get("/api/ready").expect(200);
+  assert.deepEqual(ready.body, { status: "ready" });
   await request(app).get("/api/customer/cart").expect(401);
   await customer.get("/api/admin/users").expect(403);
   await manager.get("/api/customer/cart").expect(403);
@@ -298,6 +300,17 @@ test("wishlist, shopping cart, discount and atomic COD checkout", async () => {
   );
   const orders = (await customer.get("/api/customer/orders").expect(200)).body;
   assert.equal(orders.length, 2);
+  const receiptPath = "/api/customer/orders/" + orders[0]._id + "/receipt";
+  const receipt = await customer.get(receiptPath).expect(200);
+  assert.equal(receipt.body.number, orders[0].number);
+  assert.equal(receipt.body.paymentStatus, "Unpaid");
+  assert.equal(receipt.headers["cache-control"], "private, no-store");
+  assert.equal(receipt.body.refundId, undefined);
+  assert.equal(receipt.body.customer, undefined);
+  await other.get(receiptPath).expect(404);
+  await manager.get(receiptPath).expect(403);
+  await request(app).get(receiptPath).expect(401);
+
   assert.equal(
     orders.reduce((sum, o) => sum + o.total, 0),
     309,

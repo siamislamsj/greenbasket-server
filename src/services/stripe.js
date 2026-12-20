@@ -26,7 +26,7 @@ export async function startStripe(batch) {
           price_data: {
             currency: "bdt",
             product_data: {
-              name: "GreenBasket grocery order",
+              name: config.brandName + " grocery order",
             },
             unit_amount: Math.round(batch.amount * 100),
           },
