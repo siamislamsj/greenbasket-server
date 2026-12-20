@@ -32,6 +32,7 @@ before(
         replSet: {
           count: 1,
           storageEngine: "wiredTiger",
+          args: ["--nounixsocket"],
         },
       });
       await mongoose.connect(db.getUri());

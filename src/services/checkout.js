@@ -209,6 +209,7 @@ export async function createBatch(user, delivery, method, code) {
       })),
       {
         session,
+        ordered: true,
       },
     );
     batch.orders = orders.map((order) => order._id);
