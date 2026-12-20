@@ -258,16 +258,44 @@ customerRouter.patch("/orders/:id/cancel", async (req, res) => {
   );
   res.json(await cancelOrder(order));
 });
+function managerOrderView(order, canViewCustomerContact) {
+  const delivery = { address: order.delivery?.address };
+  if (canViewCustomerContact) {
+    delivery.name = order.delivery?.name;
+    delivery.phone = order.delivery?.phone;
+  }
+
+  return {
+    _id: order._id,
+    number: order.number,
+    items: order.items,
+    delivery,
+    total: order.total,
+    paymentStatus: order.paymentStatus,
+    status: order.status,
+    createdAt: order.createdAt,
+  };
+}
+
 const managerRouter = Router();
-managerRouter.use(auth, roles("manager"), managerStore);
-managerRouter.get("/orders", async (req, res) => {
+managerRouter.use(auth, roles("manager"), managerStore, (req, res, next) => {
   res.set("Cache-Control", "private, no-store");
+  next();
+});
+
+managerRouter.get("/orders", async (req, res) => {
+  const canViewCustomerContact = req.user.canViewCustomerContact === true;
+  const fields =
+    "number items delivery.address total paymentStatus status createdAt";
+  const orders = await Order.find({ store: req.store._id })
+    .select(
+      canViewCustomerContact
+        ? fields + " delivery.name delivery.phone"
+        : fields,
+    )
+    .sort("-createdAt");
   res.json(
-    await Order.find({
-      store: req.store._id,
-    })
-      .populate("customer", "name email")
-      .sort("-createdAt"),
+    orders.map((order) => managerOrderView(order, canViewCustomerContact)),
   );
 });
 managerRouter.patch("/orders/:id/status", async (req, res) => {
@@ -294,7 +322,10 @@ managerRouter.patch("/orders/:id/status", async (req, res) => {
     "Invalid order status transition.",
   );
   if (status === "Cancelled") {
-    return res.json(await cancelOrder(order));
+    const cancelled = await cancelOrder(order);
+    return res.json(
+      managerOrderView(cancelled, req.user.canViewCustomerContact === true),
+    );
   }
   assert(!order.cancelLock, 409, "Cancellation is being processed.");
   assert(
@@ -357,7 +388,7 @@ managerRouter.patch("/orders/:id/status", async (req, res) => {
     }
     return updatedOrder;
   });
-  res.json(updated);
+  res.json(managerOrderView(updated, req.user.canViewCustomerContact === true));
 });
 const callbacks = Router();
 callbacks.get("/success", async (req, res) => {

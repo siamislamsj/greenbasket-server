@@ -26,7 +26,7 @@ router.get("/users", async (req, res) =>
             },
           },
     )
-      .select("name email photo role active createdAt")
+      .select("name email photo role active canViewCustomerContact createdAt")
       .sort("-createdAt"),
   ),
 );
@@ -76,6 +76,21 @@ router.patch("/users/:id", async (req, res) => {
     return account;
   });
   res.json(updatedAccount);
+});
+router.patch("/managers/:id/contact-access", async (req, res) => {
+  const { canViewCustomerContact } = z
+    .object({
+      canViewCustomerContact: z.boolean(),
+    })
+    .parse(req.body);
+  const account = await User.findOneAndUpdate(
+    { _id: id(req.params.id), role: "manager" },
+    { $set: { canViewCustomerContact } },
+    { new: true },
+  ).select("canViewCustomerContact");
+  assert(account, 404, "Store manager not found.");
+  res.set("Cache-Control", "private, no-store");
+  res.json(account);
 });
 router.get("/stores", async (req, res) =>
   res.json(await Store.find().populate("manager", "name email active")),

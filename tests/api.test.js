@@ -320,6 +320,62 @@ test("wishlist, shopping cart, discount and atomic COD checkout", async () => {
     .send({})
     .expect(404);
   const order = orders.find((o) => o.items[0].product === product._id);
+  const account = (
+    await admin.get("/api/admin/users?role=manager").expect(200)
+  ).body.find((user) => user.email === "m@test.example");
+  assert.equal(account.canViewCustomerContact, false);
+  const contactPath = "/api/admin/managers/" + account._id + "/contact-access";
+  const readManagerOrder = async () => {
+    const result = await manager.get("/api/manager/orders").expect(200);
+    assert.equal(result.headers["cache-control"], "private, no-store");
+    return result.body.find((entry) => entry._id === order._id);
+  };
+  const defaultView = await readManagerOrder();
+  assert.equal(defaultView.delivery.name, undefined);
+  assert.equal(defaultView.delivery.phone, undefined);
+  assert.equal(defaultView.delivery.address, "Dhaka, Bangladesh");
+  assert.equal(defaultView.customer, undefined);
+  await manager
+    .patch(contactPath)
+    .send({ canViewCustomerContact: true })
+    .expect(403);
+  await admin
+    .patch(contactPath)
+    .send({ canViewCustomerContact: "true" })
+    .expect(400);
+  await admin
+    .patch(contactPath)
+    .send({ canViewCustomerContact: true })
+    .expect(200);
+  const grantedView = await readManagerOrder();
+  assert.equal(grantedView.delivery.name, "Buyer");
+  assert.equal(grantedView.delivery.phone, "01700000000");
+  assert.equal(grantedView.customer, undefined);
+  const otherStore = await manager2.get("/api/manager/orders").expect(200);
+  assert.equal(
+    otherStore.body.some((entry) => entry._id === order._id),
+    false,
+  );
+  const changed = await manager
+    .patch("/api/manager/orders/" + order._id + "/status")
+    .send({ status: "Confirmed" })
+    .expect(200);
+  assert.equal(changed.body.delivery.phone, "01700000000");
+  await admin
+    .patch(contactPath)
+    .send({ canViewCustomerContact: false })
+    .expect(200);
+  const revokedView = await readManagerOrder();
+  assert.equal(revokedView.delivery.name, undefined);
+  assert.equal(revokedView.delivery.phone, undefined);
+  const redactedUpdate = await manager
+    .patch("/api/manager/orders/" + order._id + "/status")
+    .send({ status: "Processing" })
+    .expect(200);
+  assert.equal(redactedUpdate.body.delivery.name, undefined);
+  assert.equal(redactedUpdate.body.delivery.phone, undefined);
+  assert.equal(redactedUpdate.headers["cache-control"], "private, no-store");
+
   await manager2
     .patch("/api/manager/orders/" + order._id + "/status")
     .send({
@@ -332,13 +388,7 @@ test("wishlist, shopping cart, discount and atomic COD checkout", async () => {
       status: "Delivered",
     })
     .expect(409);
-  for (const status of [
-    "Confirmed",
-    "Processing",
-    "Ready for Delivery",
-    "Out for Delivery",
-    "Delivered",
-  ])
+  for (const status of ["Ready for Delivery", "Out for Delivery", "Delivered"])
     await manager
       .patch("/api/manager/orders/" + order._id + "/status")
       .send({

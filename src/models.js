@@ -41,6 +41,10 @@ const userSchema = new Schema(
       type: Boolean,
       default: true,
     },
+    canViewCustomerContact: {
+      type: Boolean,
+      default: false,
+    },
     tokenVersion: {
       type: Number,
       default: 0,
