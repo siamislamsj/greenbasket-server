@@ -5,8 +5,10 @@ import { z } from "zod";
 import { Category, Store, Product, Media, Review } from "../models.js";
 import { auth, roles, managerStore } from "../auth.js";
 import { assert, id, escapeRegex } from "../utils.js";
-const r = Router(),
-  objectId = z.string().refine((v) => /^[a-f0-9]{24}$/i.test(v), "Invalid ID");
+const router = Router();
+const objectId = z
+  .string()
+  .refine((value) => /^[a-f0-9]{24}$/i.test(value), "Invalid ID");
 export const productInput = z
   .object({
     name: z.string().trim().min(2).max(120),
@@ -16,10 +18,10 @@ export const productInput = z
       .string()
       .max(1500)
       .refine(
-        (v) =>
-          /^https:\/\//.test(v) ||
-          /^\/api\/media\/[a-f0-9]{24}$/.test(v) ||
-          /^\/images\/[a-z0-9-]+\.jpg$/.test(v),
+        (imageUrl) =>
+          /^https:\/\//.test(imageUrl) ||
+          /^\/api\/media\/[a-f0-9]{24}$/.test(imageUrl) ||
+          /^\/images\/[a-z0-9-]+\.jpg$/.test(imageUrl),
         "Choose an uploaded image or HTTPS image URL",
       ),
     unit: z.string().trim().min(1).max(40),
@@ -29,19 +31,24 @@ export const productInput = z
     featured: z.boolean().default(false),
   })
   .refine(
-    (v) => v.salePrice === 0 || v.salePrice < v.price,
+    (productData) =>
+      productData.salePrice === 0 || productData.salePrice < productData.price,
     "Discounted price must be lower than regular price",
   );
-const populated = (q) =>
-  q.populate("category", "name image").populate("store", "name");
-r.get("/categories", async (req, res) =>
+const populated = (query) =>
+  query.populate("category", "name image").populate("store", "name");
+router.get("/categories", async (req, res) =>
   res.json(await Category.find().sort("name")),
 );
-r.get("/stores", async (req, res) =>
-  res.json(await Store.find({ active: true }).select("name")),
+router.get("/stores", async (req, res) =>
+  res.json(
+    await Store.find({
+      active: true,
+    }).select("name"),
+  ),
 );
-r.get("/products", async (req, res) => {
-  const q = z
+router.get("/products", async (req, res) => {
+  const filters = z
     .object({
       search: z.string().max(120).optional(),
       category: objectId.optional(),
@@ -58,176 +65,305 @@ r.get("/products", async (req, res) => {
       limit: z.coerce.number().int().min(1).max(48).default(12),
     })
     .parse(req.query);
-  const stores = await Store.find({ active: true }).distinct("_id"),
-    where = { active: true, store: { $in: stores } };
-  if (q.store)
-    where.store = { $in: stores.filter((s) => String(s) === q.store) };
-  if (q.category) where.category = q.category;
-  if (q.search) {
-    const re = new RegExp(escapeRegex(q.search), "i");
-    const [cats, ss] = await Promise.all([
-      Category.find({ name: re }).distinct("_id"),
-      Store.find({ name: re, active: true }).distinct("_id"),
+  const stores = await Store.find({
+    active: true,
+  }).distinct("_id");
+  const where = {
+    active: true,
+    store: {
+      $in: stores,
+    },
+  };
+  if (filters.store) {
+    where.store = {
+      $in: stores.filter((storeId) => String(storeId) === filters.store),
+    };
+  }
+  if (filters.category) {
+    where.category = filters.category;
+  }
+  if (filters.search) {
+    const searchPattern = new RegExp(escapeRegex(filters.search), "i");
+    const [matchingCategories, matchingStores] = await Promise.all([
+      Category.find({
+        name: searchPattern,
+      }).distinct("_id"),
+      Store.find({
+        name: searchPattern,
+        active: true,
+      }).distinct("_id"),
     ]);
     where.$or = [
-      { name: re },
-      { description: re },
-      { category: { $in: cats } },
-      { store: { $in: ss } },
+      {
+        name: searchPattern,
+      },
+      {
+        description: searchPattern,
+      },
+      {
+        category: {
+          $in: matchingCategories,
+        },
+      },
+      {
+        store: {
+          $in: matchingStores,
+        },
+      },
     ];
   }
-  if (q.available === "true") where.stock = { $gt: 0 };
-  if (q.featured === "true") where.featured = true;
-  if (q.offers === "true") where.salePrice = { $gt: 0 };
-  const agg = [
+  if (filters.available === "true") {
+    where.stock = {
+      $gt: 0,
+    };
+  }
+  if (filters.featured === "true") {
+    where.featured = true;
+  }
+  if (filters.offers === "true") {
+    where.salePrice = {
+      $gt: 0,
+    };
+  }
+  const pipeline = [
     {
       $match: where.category
-        ? { ...where, category: new mongoose.Types.ObjectId(where.category) }
+        ? {
+            ...where,
+            category: new mongoose.Types.ObjectId(where.category),
+          }
         : where,
     },
     {
       $addFields: {
         effectivePrice: {
-          $cond: [{ $gt: ["$salePrice", 0] }, "$salePrice", "$price"],
+          $cond: [
+            {
+              $gt: ["$salePrice", 0],
+            },
+            "$salePrice",
+            "$price",
+          ],
         },
       },
     },
   ];
-  if (q.min !== undefined || q.max !== undefined)
-    agg.push({
+  if (filters.min !== undefined || filters.max !== undefined) {
+    pipeline.push({
       $match: {
         effectivePrice: {
-          ...(q.min !== undefined ? { $gte: q.min } : {}),
-          ...(q.max !== undefined ? { $lte: q.max } : {}),
+          ...(filters.min !== undefined
+            ? {
+                $gte: filters.min,
+              }
+            : {}),
+          ...(filters.max !== undefined
+            ? {
+                $lte: filters.max,
+              }
+            : {}),
         },
       },
     });
+  }
   const sort = {
-    newest: { createdAt: -1 },
-    "price-asc": { effectivePrice: 1 },
-    "price-desc": { effectivePrice: -1 },
-    rating: { rating: -1 },
-    name: { name: 1 },
-  }[q.sort];
+    newest: {
+      createdAt: -1,
+    },
+    "price-asc": {
+      effectivePrice: 1,
+    },
+    "price-desc": {
+      effectivePrice: -1,
+    },
+    rating: {
+      rating: -1,
+    },
+    name: {
+      name: 1,
+    },
+  }[filters.sort];
   sort._id = 1;
   const [result] = await Product.aggregate([
-    ...agg,
+    ...pipeline,
     {
       $facet: {
         items: [
-          { $sort: sort },
-          { $skip: (q.page - 1) * q.limit },
-          { $limit: q.limit },
+          {
+            $sort: sort,
+          },
+          {
+            $skip: (filters.page - 1) * filters.limit,
+          },
+          {
+            $limit: filters.limit,
+          },
         ],
-        count: [{ $count: "n" }],
+        count: [
+          {
+            $count: "n",
+          },
+        ],
       },
     },
   ]);
   const items = await Product.populate(result.items, [
-    { path: "category", select: "name image" },
-    { path: "store", select: "name" },
+    {
+      path: "category",
+      select: "name image",
+    },
+    {
+      path: "store",
+      select: "name",
+    },
   ]);
   const total = result.count[0]?.n || 0;
   res.json({
     items,
     total,
-    page: q.page,
-    pages: Math.max(1, Math.ceil(total / q.limit)),
+    page: filters.page,
+    pages: Math.max(1, Math.ceil(total / filters.limit)),
   });
 });
-r.get("/products/:id", async (req, res) => {
-  const p = await populated(
-    Product.findOne({ _id: id(req.params.id), active: true }),
+router.get("/products/:id", async (req, res) => {
+  const product = await populated(
+    Product.findOne({
+      _id: id(req.params.id),
+      active: true,
+    }),
   );
   assert(
-    p && p.store && (await Store.exists({ _id: p.store._id, active: true })),
+    product &&
+      product.store &&
+      (await Store.exists({
+        _id: product.store._id,
+        active: true,
+      })),
     404,
     "Product unavailable.",
   );
-  res.json(p);
+  res.json(product);
 });
-r.get("/products/:id/reviews", async (req, res) =>
+router.get("/products/:id/reviews", async (req, res) =>
   res.json(
-    await Review.find({ product: id(req.params.id) })
+    await Review.find({
+      product: id(req.params.id),
+    })
       .populate("user", "name photo")
       .sort("-createdAt")
       .limit(100),
   ),
 );
-r.get("/media/:id", async (req, res) => {
-  const m = await Media.findById(id(req.params.id));
-  assert(m, 404, "Image not found.");
+router.get("/media/:id", async (req, res) => {
+  const media = await Media.findById(id(req.params.id));
+  assert(media, 404, "Image not found.");
   res
-    .type(m.contentType)
+    .type(media.contentType)
     .set("Cache-Control", "public, max-age=86400")
-    .send(m.data);
+    .send(media.data);
 });
-const m = Router();
-m.use(auth, roles("manager"), managerStore);
+const managerRouter = Router();
+managerRouter.use(auth, roles("manager"), managerStore);
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
+  limits: {
+    fileSize: 2 * 1024 * 1024,
+    files: 1,
+  },
 });
-m.post("/upload", upload.single("image"), async (req, res) => {
-  const b = req.file?.buffer;
-  assert(b, 400, "Select an image.");
+managerRouter.post("/upload", upload.single("image"), async (req, res) => {
+  const buffer = req.file?.buffer;
+  assert(buffer, 400, "Select an image.");
   let type =
-    b[0] === 255 && b[1] === 216 && b[2] === 255
+    buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255
       ? "image/jpeg"
-      : b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      : buffer
+            .subarray(0, 8)
+            .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
         ? "image/png"
-        : b.toString("ascii", 0, 4) === "RIFF" &&
-            b.toString("ascii", 8, 12) === "WEBP"
+        : buffer.toString("ascii", 0, 4) === "RIFF" &&
+            buffer.toString("ascii", 8, 12) === "WEBP"
           ? "image/webp"
           : null;
   assert(type, 400, "Only JPEG, PNG or WebP images are allowed.");
-  const doc = await Media.create({
-    data: b,
+  const uploadedImage = await Media.create({
+    data: buffer,
     contentType: type,
     owner: req.user._id,
   });
-  res.status(201).json({ url: "/api/media/" + doc._id });
+  res.status(201).json({
+    url: "/api/media/" + uploadedImage._id,
+  });
 });
-m.get("/products", async (req, res) =>
+managerRouter.get("/products", async (req, res) =>
   res.json(
-    await populated(Product.find({ store: req.store._id, active: true })).sort(
-      "-createdAt",
-    ),
+    await populated(
+      Product.find({
+        store: req.store._id,
+        active: true,
+      }),
+    ).sort("-createdAt"),
   ),
 );
-m.get("/store", (req, res) => res.json(req.store));
-m.post("/products", async (req, res) => {
-  const v = productInput.parse(req.body);
+managerRouter.get("/store", (req, res) => res.json(req.store));
+managerRouter.post("/products", async (req, res) => {
+  const productData = productInput.parse(req.body);
   assert(
-    await Category.exists({ _id: v.category }),
+    await Category.exists({
+      _id: productData.category,
+    }),
     400,
     "Category not found.",
   );
-  const p = await Product.create({ ...v, store: req.store._id });
-  res.status(201).json(p);
+  const product = await Product.create({
+    ...productData,
+    store: req.store._id,
+  });
+  res.status(201).json(product);
 });
-m.patch("/products/:id", async (req, res) => {
-  const v = productInput.parse(req.body);
+managerRouter.patch("/products/:id", async (req, res) => {
+  const productData = productInput.parse(req.body);
   assert(
-    await Category.exists({ _id: v.category }),
+    await Category.exists({
+      _id: productData.category,
+    }),
     400,
     "Category not found.",
   );
-  const p = await Product.findOneAndUpdate(
-    { _id: id(req.params.id), store: req.store._id, active: true },
-    { $set: v },
-    { new: true, runValidators: true },
+  const product = await Product.findOneAndUpdate(
+    {
+      _id: id(req.params.id),
+      store: req.store._id,
+      active: true,
+    },
+    {
+      $set: productData,
+    },
+    {
+      new: true,
+      runValidators: true,
+    },
   );
-  assert(p, 404, "Product not found in your store.");
-  res.json(p);
+  assert(product, 404, "Product not found in your store.");
+  res.json(product);
 });
-m.delete("/products/:id", async (req, res) => {
-  const p = await Product.findOneAndUpdate(
-    { _id: id(req.params.id), store: req.store._id, active: true },
-    { $set: { active: false } },
+managerRouter.delete("/products/:id", async (req, res) => {
+  const product = await Product.findOneAndUpdate(
+    {
+      _id: id(req.params.id),
+      store: req.store._id,
+      active: true,
+    },
+    {
+      $set: {
+        active: false,
+      },
+    },
   );
-  assert(p, 404, "Product not found in your store.");
-  res.json({ message: "Product removed." });
+  assert(product, 404, "Product not found in your store.");
+  res.json({
+    message: "Product removed.",
+  });
 });
-export { m as managerCatalog };
-export default r;
+export { managerRouter as managerCatalog };
+export default router;

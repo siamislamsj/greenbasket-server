@@ -2,15 +2,19 @@ import { Router } from "express";
 import { auth, roles, managerStore } from "../auth.js";
 import { Order, Product, User, Store } from "../models.js";
 const aggregateOrders = async (match = {}) => {
-  const [out] = await Order.aggregate([
-    { $match: match },
+  const [result] = await Order.aggregate([
+    {
+      $match: match,
+    },
     {
       $facet: {
         summary: [
           {
             $group: {
               _id: null,
-              total: { $sum: 1 },
+              total: {
+                $sum: 1,
+              },
               pending: {
                 $sum: {
                   $cond: [
@@ -32,18 +36,38 @@ const aggregateOrders = async (match = {}) => {
                 },
               },
               completed: {
-                $sum: { $cond: [{ $eq: ["$status", "Delivered"] }, 1, 0] },
+                $sum: {
+                  $cond: [
+                    {
+                      $eq: ["$status", "Delivered"],
+                    },
+                    1,
+                    0,
+                  ],
+                },
               },
               cancelled: {
-                $sum: { $cond: [{ $eq: ["$status", "Cancelled"] }, 1, 0] },
+                $sum: {
+                  $cond: [
+                    {
+                      $eq: ["$status", "Cancelled"],
+                    },
+                    1,
+                    0,
+                  ],
+                },
               },
               revenue: {
                 $sum: {
                   $cond: [
                     {
                       $and: [
-                        { $eq: ["$paymentStatus", "Paid"] },
-                        { $ne: ["$status", "Cancelled"] },
+                        {
+                          $eq: ["$paymentStatus", "Paid"],
+                        },
+                        {
+                          $ne: ["$status", "Cancelled"],
+                        },
                       ],
                     },
                     "$total",
@@ -54,13 +78,26 @@ const aggregateOrders = async (match = {}) => {
             },
           },
         ],
-        byStatus: [{ $group: { _id: "$status", value: { $sum: 1 } } }],
+        byStatus: [
+          {
+            $group: {
+              _id: "$status",
+              value: {
+                $sum: 1,
+              },
+            },
+          },
+        ],
         sales: [
           {
             $match: {
               paymentStatus: "Paid",
-              status: { $ne: "Cancelled" },
-              paidAt: { $type: "date" },
+              status: {
+                $ne: "Cancelled",
+              },
+              paidAt: {
+                $type: "date",
+              },
             },
           },
           {
@@ -72,104 +109,182 @@ const aggregateOrders = async (match = {}) => {
                   timezone: "Asia/Dhaka",
                 },
               },
-              value: { $sum: "$total" },
+              value: {
+                $sum: "$total",
+              },
             },
           },
-          { $sort: { _id: -1 } },
-          { $limit: 14 },
-          { $sort: { _id: 1 } },
+          {
+            $sort: {
+              _id: -1,
+            },
+          },
+          {
+            $limit: 14,
+          },
+          {
+            $sort: {
+              _id: 1,
+            },
+          },
         ],
       },
     },
   ]);
   return {
-    summary: out.summary[0] || {
+    summary: result.summary[0] || {
       total: 0,
       pending: 0,
       completed: 0,
       cancelled: 0,
       revenue: 0,
     },
-    byStatus: out.byStatus.map((x) => ({ name: x._id, value: x.value })),
-    sales: out.sales.map((x) => ({ name: x._id, value: x.value })),
+    byStatus: result.byStatus.map((resultValue) => ({
+      name: resultValue._id,
+      value: resultValue.value,
+    })),
+    sales: result.sales.map((resultValue) => ({
+      name: resultValue._id,
+      value: resultValue.value,
+    })),
   };
 };
-const r = Router();
-r.use(auth);
-r.get("/admin", roles("admin"), async (req, res) => {
-  const [a, users, stores, products] = await Promise.all([
+const router = Router();
+router.use(auth);
+router.get("/admin", roles("admin"), async (req, res) => {
+  const [orderStats, users, stores, products] = await Promise.all([
     aggregateOrders(),
-    User.aggregate([{ $group: { _id: "$role", total: { $sum: 1 } } }]),
+    User.aggregate([
+      {
+        $group: {
+          _id: "$role",
+          total: {
+            $sum: 1,
+          },
+        },
+      },
+    ]),
     Store.countDocuments(),
-    Product.countDocuments({ active: true }),
+    Product.countDocuments({
+      active: true,
+    }),
   ]);
   res.json({
-    ...a,
+    ...orderStats,
     stats: {
-      customers: users.find((u) => u._id === "customer")?.total || 0,
-      managers: users.find((u) => u._id === "manager")?.total || 0,
+      customers:
+        users.find((userGroup) => userGroup._id === "customer")?.total || 0,
+      managers:
+        users.find((userGroup) => userGroup._id === "manager")?.total || 0,
       stores,
       products,
-      orders: a.summary.total,
-      pending: a.summary.pending,
-      delivered: a.summary.completed,
-      revenue: a.summary.revenue,
+      orders: orderStats.summary.total,
+      pending: orderStats.summary.pending,
+      delivered: orderStats.summary.completed,
+      revenue: orderStats.summary.revenue,
     },
   });
 });
-r.get("/manager", roles("manager"), managerStore, async (req, res) => {
-  const [a, p] = await Promise.all([
-    aggregateOrders({ store: req.store._id }),
+router.get("/manager", roles("manager"), managerStore, async (req, res) => {
+  const [orderStats, productStats] = await Promise.all([
+    aggregateOrders({
+      store: req.store._id,
+    }),
     Product.aggregate([
-      { $match: { store: req.store._id, active: true } },
+      {
+        $match: {
+          store: req.store._id,
+          active: true,
+        },
+      },
       {
         $group: {
           _id: null,
-          total: { $sum: 1 },
-          available: { $sum: { $cond: [{ $gt: ["$stock", 0] }, 1, 0] } },
-          low: {
+          total: {
+            $sum: 1,
+          },
+          available: {
             $sum: {
               $cond: [
-                { $and: [{ $gt: ["$stock", 0] }, { $lte: ["$stock", 5] }] },
+                {
+                  $gt: ["$stock", 0],
+                },
                 1,
                 0,
               ],
             },
           },
-          out: { $sum: { $cond: [{ $eq: ["$stock", 0] }, 1, 0] } },
+          low: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    {
+                      $gt: ["$stock", 0],
+                    },
+                    {
+                      $lte: ["$stock", 5],
+                    },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          out: {
+            $sum: {
+              $cond: [
+                {
+                  $eq: ["$stock", 0],
+                },
+                1,
+                0,
+              ],
+            },
+          },
         },
       },
     ]),
   ]);
-  const stock = p[0] || { total: 0, available: 0, low: 0, out: 0 };
+  const stock = productStats[0] || {
+    total: 0,
+    available: 0,
+    low: 0,
+    out: 0,
+  };
   res.json({
-    ...a,
+    ...orderStats,
     stats: {
       products: stock.total,
       available: stock.available,
       lowStock: stock.low,
       outOfStock: stock.out,
-      orders: a.summary.total,
-      pending: a.summary.pending,
-      completed: a.summary.completed,
-      sales: a.summary.revenue,
+      orders: orderStats.summary.total,
+      pending: orderStats.summary.pending,
+      completed: orderStats.summary.completed,
+      sales: orderStats.summary.revenue,
     },
   });
 });
-r.get("/customer", roles("customer"), async (req, res) => {
-  const a = await aggregateOrders({ customer: req.user._id });
-  const recent = await Order.find({ customer: req.user._id })
+router.get("/customer", roles("customer"), async (req, res) => {
+  const orderStats = await aggregateOrders({
+    customer: req.user._id,
+  });
+  const recent = await Order.find({
+    customer: req.user._id,
+  })
     .sort("-createdAt")
     .limit(5);
   res.json({
-    ...a,
+    ...orderStats,
     stats: {
-      orders: a.summary.total,
-      pending: a.summary.pending,
-      completed: a.summary.completed,
-      cancelled: a.summary.cancelled,
+      orders: orderStats.summary.total,
+      pending: orderStats.summary.pending,
+      completed: orderStats.summary.completed,
+      cancelled: orderStats.summary.cancelled,
     },
     recent,
   });
 });
-export default r;
+export default router;

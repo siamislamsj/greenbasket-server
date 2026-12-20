@@ -11,25 +11,28 @@ const { User, Store, Category, Product, Order, Payment, Coupon } = await import(
   "../src/models.js"
 );
 const { calculateTotals } = await import("../src/services/checkout.js");
-let db,
-  category,
-  product,
-  otherProduct,
-  manager,
-  manager2,
-  customer,
-  admin,
-  other;
+let db;
+let category;
+let product;
+let otherProduct;
+let manager;
+let manager2;
+let customer;
+let admin;
+let other;
 const password = "Password123!";
 before(
   async () => {
-    if (process.env.TEST_MONGODB_URI)
+    if (process.env.TEST_MONGODB_URI) {
       await mongoose.connect(process.env.TEST_MONGODB_URI, {
         dbName: "greenbasket_test_" + Date.now(),
       });
-    else {
+    } else {
       db = await MongoMemoryReplSet.create({
-        replSet: { count: 1, storageEngine: "wiredTiger" },
+        replSet: {
+          count: 1,
+          storageEngine: "wiredTiger",
+        },
       });
       await mongoose.connect(db.getUri());
     }
@@ -65,17 +68,29 @@ before(
     ]) {
       await agent
         .post("/api/auth/register")
-        .send({ name, email, password, role, storeName: name })
+        .send({
+          name,
+          email,
+          password,
+          role,
+          storeName: name,
+        })
         .expect(201);
       const res = await agent
         .post("/api/auth/login")
-        .send({ email, password })
+        .send({
+          email,
+          password,
+        })
         .expect(200);
       assert.match(res.headers["set-cookie"][0], /HttpOnly/);
     }
     await admin
       .post("/api/auth/login")
-      .send({ email: "admin@test.example", password })
+      .send({
+        email: "admin@test.example",
+        password,
+      })
       .expect(200);
     const data = {
       name: "Red Apple",
@@ -94,24 +109,47 @@ before(
     otherProduct = (
       await manager2
         .post("/api/manager/products")
-        .send({ ...data, name: "Banana", price: 50, salePrice: 0, stock: 20 })
+        .send({
+          ...data,
+          name: "Banana",
+          price: 50,
+          salePrice: 0,
+          stock: 20,
+        })
         .expect(201)
     ).body;
   },
-  { timeout: 180000 },
+  {
+    timeout: 180000,
+  },
 );
 after(async () => {
   if (
     process.env.TEST_MONGODB_URI &&
     mongoose.connection.readyState === 1 &&
     mongoose.connection.name.startsWith("greenbasket_test_")
-  )
+  ) {
     await mongoose.connection.dropDatabase();
+  }
   await mongoose.disconnect();
-  if (db) await db.stop();
+  if (db) {
+    await db.stop();
+  }
 });
 test("money calculation and per-store delivery", () => {
-  const g = calculateTotals([{ items: [{ price: 80, quantity: 2 }] }], 10)[0];
+  const g = calculateTotals(
+    [
+      {
+        items: [
+          {
+            price: 80,
+            quantity: 2,
+          },
+        ],
+      },
+    ],
+    10,
+  )[0];
   assert.equal(g.total, 204);
   assert.equal(g.discount, 16);
 });
@@ -124,7 +162,10 @@ test("health, unauthenticated, role boundary, profile/session refresh and valid 
   await customer
     .patch("/api/auth/profile")
     .set("Origin", "https://evil.example")
-    .send({ name: "Bad", photo: "" })
+    .send({
+      name: "Bad",
+      photo: "",
+    })
     .expect(403);
   await request(app)
     .post("/api/auth/register")
@@ -137,19 +178,34 @@ test("health, unauthenticated, role boundary, profile/session refresh and valid 
     .expect(400);
   await request(app)
     .post("/api/auth/register")
-    .send({ name: "Bad", email: "bad@test.example", password, role: "admin" })
+    .send({
+      name: "Bad",
+      email: "bad@test.example",
+      password,
+      role: "admin",
+    })
     .expect(400);
 });
 test("search, pagination and store-scoped inventory", async () => {
   const item = await request(app)
     .get("/api/products")
-    .query({ search: "Apple", limit: 1, available: "true", min: 70, max: 90 })
+    .query({
+      search: "Apple",
+      limit: 1,
+      available: "true",
+      min: 70,
+      max: 90,
+    })
     .expect(200);
   assert.equal(item.body.total, 1);
   assert.equal(item.body.items[0].name, "Red Apple");
   const res = await request(app)
     .get("/api/products")
-    .query({ category: String(category._id), page: 1, limit: 1 })
+    .query({
+      category: String(category._id),
+      page: 1,
+      limit: 1,
+    })
     .expect(200);
   assert.equal(res.body.total, 2);
   assert.equal(res.body.pages, 2);
@@ -168,19 +224,31 @@ test("wishlist, shopping cart, discount and atomic COD checkout", async () => {
   );
   await customer
     .post("/api/customer/cart")
-    .send({ productId: product._id, quantity: 2 })
+    .send({
+      productId: product._id,
+      quantity: 2,
+    })
     .expect(200);
   await customer
     .post("/api/customer/cart")
-    .send({ productId: product._id, quantity: 99 })
+    .send({
+      productId: product._id,
+      quantity: 99,
+    })
     .expect(400);
   await customer
     .post("/api/customer/cart")
-    .send({ productId: otherProduct._id, quantity: 1 })
+    .send({
+      productId: otherProduct._id,
+      quantity: 1,
+    })
     .expect(200);
   await customer
     .post("/api/customer/products/" + product._id + "/reviews")
-    .send({ rating: 5, comment: "great" })
+    .send({
+      rating: 5,
+      comment: "great",
+    })
     .expect(403);
   await admin
     .post("/api/admin/coupons")
@@ -193,7 +261,9 @@ test("wishlist, shopping cart, discount and atomic COD checkout", async () => {
     .expect(201);
   const quote = await customer
     .post("/api/customer/checkout/quote")
-    .send({ coupon: "TEST10" })
+    .send({
+      coupon: "TEST10",
+    })
     .expect(200);
   assert.equal(quote.body.subtotal, 210);
   assert.equal(quote.body.discount, 21);
@@ -217,7 +287,14 @@ test("wishlist, shopping cart, discount and atomic COD checkout", async () => {
     0,
   );
   assert.equal((await Product.findById(product._id)).stock, 8);
-  assert.equal((await Coupon.findOne({ code: "TEST10" })).used, 1);
+  assert.equal(
+    (
+      await Coupon.findOne({
+        code: "TEST10",
+      })
+    ).used,
+    1,
+  );
   const orders = (await customer.get("/api/customer/orders").expect(200)).body;
   assert.equal(orders.length, 2);
   assert.equal(
@@ -231,11 +308,15 @@ test("wishlist, shopping cart, discount and atomic COD checkout", async () => {
   const order = orders.find((o) => o.items[0].product === product._id);
   await manager2
     .patch("/api/manager/orders/" + order._id + "/status")
-    .send({ status: "Confirmed" })
+    .send({
+      status: "Confirmed",
+    })
     .expect(404);
   await manager
     .patch("/api/manager/orders/" + order._id + "/status")
-    .send({ status: "Delivered" })
+    .send({
+      status: "Delivered",
+    })
     .expect(409);
   for (const status of [
     "Confirmed",
@@ -246,11 +327,16 @@ test("wishlist, shopping cart, discount and atomic COD checkout", async () => {
   ])
     await manager
       .patch("/api/manager/orders/" + order._id + "/status")
-      .send({ status })
+      .send({
+        status,
+      })
       .expect(200);
   await customer
     .post("/api/customer/products/" + product._id + "/reviews")
-    .send({ rating: 5, comment: "Fresh and good quality" })
+    .send({
+      rating: 5,
+      comment: "Fresh and good quality",
+    })
     .expect(201);
   assert.equal((await Product.findById(product._id)).rating, 5);
   const remaining = orders.find((o) => o._id !== order._id);
@@ -273,7 +359,9 @@ test("deactivation is enforced on existing JWT and public catalog", async () => 
   ).body.find((u) => u.email === "m2@test.example");
   await admin
     .patch("/api/admin/users/" + m._id)
-    .send({ active: false })
+    .send({
+      active: false,
+    })
     .expect(200);
   await manager2.get("/api/manager/products").expect(401);
   await request(app)
@@ -283,10 +371,14 @@ test("deactivation is enforced on existing JWT and public catalog", async () => 
 test("external service configuration does not fake success", async () => {
   await request(app)
     .post("/api/assistant")
-    .send({ message: "What groceries should I buy?" })
+    .send({
+      message: "What groceries should I buy?",
+    })
     .expect(503);
   await request(app)
     .post("/api/auth/google")
-    .send({ credential: "a".repeat(30) })
+    .send({
+      credential: "a".repeat(30),
+    })
     .expect(503);
 });

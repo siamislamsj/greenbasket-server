@@ -6,8 +6,22 @@ import { productInput } from "../src/routes/catalog.js";
 test("Discount, delivery, multi-store totals and regular prices", () => {
   const groups = calculateTotals(
     [
-      { items: [{ price: 80, quantity: 2 }] },
-      { items: [{ price: 50, quantity: 1 }] },
+      {
+        items: [
+          {
+            price: 80,
+            quantity: 2,
+          },
+        ],
+      },
+      {
+        items: [
+          {
+            price: 50,
+            quantity: 1,
+          },
+        ],
+      },
     ],
     10,
   );
@@ -17,8 +31,20 @@ test("Discount, delivery, multi-store totals and regular prices", () => {
     groups.reduce((n, x) => n + x.total, 0),
     309,
   );
-  assert.equal(effectivePrice({ price: 100, salePrice: 0 }), 100);
-  assert.equal(effectivePrice({ price: 100, salePrice: 80 }), 80);
+  assert.equal(
+    effectivePrice({
+      price: 100,
+      salePrice: 0,
+    }),
+    100,
+  );
+  assert.equal(
+    effectivePrice({
+      price: 100,
+      salePrice: 80,
+    }),
+    80,
+  );
   assert.equal(money(0.1 + 0.2), 0.3);
 });
 test("Search is escaped as literal text", () => {
@@ -37,9 +63,22 @@ test("Product schema rejects invalid discount and negative stock", () => {
     stock: 10,
   };
   assert(productInput.safeParse(valid).success);
-  assert(!productInput.safeParse({ ...valid, salePrice: 120 }).success);
-  assert(!productInput.safeParse({ ...valid, stock: -1 }).success);
   assert(
-    !productInput.safeParse({ ...valid, image: "javascript:alert(1)" }).success,
+    !productInput.safeParse({
+      ...valid,
+      salePrice: 120,
+    }).success,
+  );
+  assert(
+    !productInput.safeParse({
+      ...valid,
+      stock: -1,
+    }).success,
+  );
+  assert(
+    !productInput.safeParse({
+      ...valid,
+      image: "javascript:alert(1)",
+    }).success,
   );
 });

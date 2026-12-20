@@ -16,9 +16,19 @@ const category = {};
 for (const [name, img] of cats)
   category[name] = (
     await Category.findOneAndUpdate(
-      { name },
-      { $setOnInsert: { name, image: "/images/" + img + ".jpg" } },
-      { upsert: true, new: true },
+      {
+        name,
+      },
+      {
+        $setOnInsert: {
+          name,
+          image: "/images/" + img + ".jpg",
+        },
+      },
+      {
+        upsert: true,
+        new: true,
+      },
     )
   )._id;
 async function seedUser(role, name, email, password) {
@@ -28,16 +38,20 @@ async function seedUser(role, name, email, password) {
     password.length < 10 ||
     !/[A-Z]/.test(password) ||
     !/[a-z]/.test(password)
-  )
+  ) {
     throw new Error(
       "Set " +
         role.toUpperCase() +
         " seed email and strong password (10+ characters, uppercase and lowercase).",
     );
-  const existing = await User.findOne({ email: email.toLowerCase() });
+  }
+  const existing = await User.findOne({
+    email: email.toLowerCase(),
+  });
   if (existing) {
-    if (existing.role !== role)
+    if (existing.role !== role) {
       throw new Error("Seed email belongs to another role.");
+    }
     return existing;
   }
   return User.create({
@@ -66,7 +80,9 @@ await seedUser(
   process.env.SEED_CUSTOMER_PASSWORD,
 );
 const store = await Store.findOneAndUpdate(
-  { manager: manager._id },
+  {
+    manager: manager._id,
+  },
   {
     $setOnInsert: {
       name: "Purbachal Fresh Store",
@@ -74,7 +90,10 @@ const store = await Store.findOneAndUpdate(
       active: true,
     },
   },
-  { upsert: true, new: true },
+  {
+    upsert: true,
+    new: true,
+  },
 );
 const products = [
   ["Local Tomato", "Vegetables", "tomato", "1 kg", 100, 80, 30],
@@ -93,11 +112,14 @@ const products = [
   ["Local Potatoes", "Vegetables", "potato", "1 kg", 55, 0, 45],
 ];
 for (const [
-  i,
+  index,
   [name, cat, img, unit, price, salePrice, stock],
 ] of products.entries())
   await Product.findOneAndUpdate(
-    { name, store: store._id },
+    {
+      name,
+      store: store._id,
+    },
     {
       $setOnInsert: {
         name,
@@ -111,14 +133,18 @@ for (const [
         price,
         salePrice,
         stock,
-        featured: i < 5,
+        featured: index < 5,
         active: true,
       },
     },
-    { upsert: true },
+    {
+      upsert: true,
+    },
   );
 await Coupon.findOneAndUpdate(
-  { code: "FRESH10" },
+  {
+    code: "FRESH10",
+  },
   {
     $setOnInsert: {
       code: "FRESH10",
@@ -128,7 +154,9 @@ await Coupon.findOneAndUpdate(
       active: true,
     },
   },
-  { upsert: true },
+  {
+    upsert: true,
+  },
 );
 console.log(
   "Seed created or preserved existing users, catalog and FRESH10 coupon. No passwords printed.",

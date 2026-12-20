@@ -10,7 +10,9 @@ test("HTTP health and unknown endpoint", async () => {
     .get("/api/health")
     .expect(200)
     .expect(({ body }) => {
-      if (body.status !== "ok") throw Error("Incorrect health");
+      if (body.status !== "ok") {
+        throw Error("Incorrect health");
+      }
     });
   await request(app).get("/api/missing").expect(404);
 });
@@ -21,7 +23,10 @@ test("Protected APIs reject missing session and invalid origin", async () => {
   await request(app)
     .post("/api/auth/login")
     .set("Origin", "https://evil.example")
-    .send({ email: "test@example.com", password: "Password123!" })
+    .send({
+      email: "test@example.com",
+      password: "Password123!",
+    })
     .expect(403);
 });
 test("Invalid registration and unconfigured external services fail safely", async () => {
@@ -45,10 +50,14 @@ test("Invalid registration and unconfigured external services fail safely", asyn
     .expect(400);
   await request(app)
     .post("/api/auth/google")
-    .send({ credential: "a".repeat(30) })
+    .send({
+      credential: "a".repeat(30),
+    })
     .expect(503);
   await request(app)
     .post("/api/assistant")
-    .send({ message: "Weekly groceries" })
+    .send({
+      message: "Weekly groceries",
+    })
     .expect(503);
 });

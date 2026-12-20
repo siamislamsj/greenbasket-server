@@ -16,33 +16,52 @@ import assistant from "./routes/assistant.js";
 import { stripeWebhook } from "./services/stripe.js";
 export const app = express();
 app.disable("x-powered-by");
-if (config.prod) app.set("trust proxy", 1);
+if (config.prod) {
+  app.set("trust proxy", 1);
+}
 const origins = new Set([
   config.client,
   config.server,
   ...(!config.prod ? ["http://localhost:5173", "http://127.0.0.1:5173"] : []),
 ]);
-app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+app.use(
+  helmet({
+    crossOriginResourcePolicy: {
+      policy: "cross-origin",
+    },
+  }),
+);
 app.use(
   cors({
     credentials: true,
-    origin: (origin, cb) => cb(null, !origin || origins.has(origin)),
+    origin: (origin, callback) =>
+      callback(null, !origin || origins.has(origin)),
   }),
 );
 app.post(
   "/api/payment/webhook",
-  express.raw({ type: "application/json" }),
+  express.raw({
+    type: "application/json",
+  }),
   stripeWebhook,
 );
-app.use(express.json({ limit: "250kb" }), cookieParser());
+app.use(
+  express.json({
+    limit: "250kb",
+  }),
+  cookieParser(),
+);
 app.use((req, res, next) => {
   const origin = req.get("origin");
   if (
     !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
     ((origin && !origins.has(origin)) ||
       (req.get("sec-fetch-site") === "cross-site" && !origin))
-  )
-    return res.status(403).json({ message: "Request origin rejected." });
+  ) {
+    return res.status(403).json({
+      message: "Request origin rejected.",
+    });
+  }
   next();
 });
 app.use(
@@ -55,7 +74,10 @@ app.use(
   }),
 );
 app.get("/api/health", (req, res) =>
-  res.json({ status: "ok", name: "GreenBasket" }),
+  res.json({
+    status: "ok",
+    name: "GreenBasket",
+  }),
 );
 app.use(
   "/api/auth",
@@ -78,13 +100,17 @@ app.use(
   rateLimit({
     windowMs: 60000,
     limit: 8,
-    message: { message: "Too many assistant requests; try again shortly." },
+    message: {
+      message: "Too many assistant requests; try again shortly.",
+    },
     standardHeaders: "draft-7",
     legacyHeaders: false,
   }),
 );
 app.use("/api", assistant);
 app.use((req, res) =>
-  res.status(404).json({ message: "API endpoint not found." }),
+  res.status(404).json({
+    message: "API endpoint not found.",
+  }),
 );
 app.use(errorHandler);

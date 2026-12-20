@@ -20,12 +20,14 @@ export const validateConfig = () => {
     !config.jwt ||
     config.jwt.length < 32 ||
     config.jwt.startsWith("replace-")
-  )
+  ) {
     throw new Error(
       "Set MONGODB_URI and a random JWT_SECRET (32+ characters).",
     );
-  if (!["lax", "strict", "none"].includes(config.sameSite))
+  }
+  if (!["lax", "strict", "none"].includes(config.sameSite)) {
     throw new Error("Invalid COOKIE_SAME_SITE");
+  }
 };
 export const cookieOptions = {
   httpOnly: true,
