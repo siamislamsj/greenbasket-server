@@ -4,10 +4,10 @@ This repository contains the API for GreenBasket, a multi-store grocery shopping
 
 ## What makes it different
 
-- **Multi-store checkout:** A single cart can create separate orders for each store. MongoDB transactions keep the related order and inventory updates together.
-- **Server-side privacy:** If an admin turns off contact sharing for a store, the API leaves customer names and phone numbers out of that store manager's responses.
-- **Verified purchase reviews:** Review eligibility is checked against the customer's order history.
-- **Separate local and Vercel entry points:** The same API can run as a local Node.js server or handle requests on Vercel.
+- **Multi-store checkout:** Customers can shop across multiple stores in one cart. Checkout creates a separate order for each store, and MongoDB transactions keep order and inventory updates together.
+- **Server-side privacy:** Admins control whether store managers can see customer names and phone numbers. When access is off, the API leaves those details out of the manager's response.
+- **Verified purchase reviews:** Customers can review only products from orders that have been delivered.
+- **Separate local and Vercel entry points:** The same API runs as a local Node.js server and as an Express app on Vercel.
 
 ## Features
 
@@ -15,10 +15,22 @@ This repository contains the API for GreenBasket, a multi-store grocery shopping
 - Product catalog, inventory management, search, filtering, and pagination
 - Cart, coupon validation, checkout, and order management
 - Dashboard reports powered by MongoDB aggregation
-- Stripe test payments, Google sign-in, Gemini assistance, and reset emails after provider configuration
+- Google sign-in, Gemini grocery assistance, Stripe test payments, and password-reset emails
+
+## Live Demo
+
+- [GreenBasket website](https://greenbasket-client-rho.vercel.app/)
+- [Backend API readiness](https://greenbasket-server-nu.vercel.app/api/ready)
 
 ## Built with
 
-JavaScript, Node.js, Express, MongoDB Atlas.
+JavaScript, Node.js, Express, MongoDB Atlas, and Mongoose.
+
+## npm Packages Used
+
+- **API and configuration:** `express`, `cors`, `cookie-parser`, `dotenv`
+- **Database and validation:** `mongoose`, `zod`
+- **Authentication and security:** `bcryptjs`, `jsonwebtoken`, `google-auth-library`, `helmet`, `express-rate-limit`
+- **Uploads, email, and payments:** `multer`, `nodemailer`, `stripe`
 
 **Developed by Siam**
