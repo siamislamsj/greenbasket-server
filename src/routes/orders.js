@@ -73,10 +73,20 @@ customerRouter.get("/orders/:id/receipt", async (req, res) => {
     _id: id(req.params.id),
     customer: req.user._id,
   }).select(
-    "number storeName delivery items subtotal discount deliveryFee total method paymentStatus status tracking createdAt",
+    "number storeName delivery items subtotal discount deliveryFee total method paymentStatus status tracking receivedAt receiptComment createdAt",
   );
   assert(order, 404, "Order not found.");
   res.set("Cache-Control", "private, no-store");
+  res.json(order);
+});
+customerRouter.patch("/orders/:id/received", async (req, res) => {
+  const { comment } = z.object({ comment: z.string().trim().max(500).default("") }).parse(req.body);
+  const order = await Order.findOneAndUpdate(
+    { _id: id(req.params.id), customer: req.user._id, status: "Delivered", receivedAt: null },
+    { $set: { receivedAt: new Date(), receiptComment: comment } },
+    { new: true, runValidators: true },
+  );
+  assert(order, 409, "Only a delivered order can be confirmed as received once.");
   res.json(order);
 });
 customerRouter.get("/payments/:id", async (req, res) => {
@@ -274,9 +284,12 @@ function managerOrderView(order, canViewCustomerContact) {
     items: order.items,
     delivery,
     total: order.total,
+    method: order.method,
     paymentStatus: order.paymentStatus,
     status: order.status,
     tracking: order.tracking,
+    receivedAt: order.receivedAt,
+    receiptComment: order.receiptComment,
     createdAt: order.createdAt,
   };
 }
@@ -290,7 +303,7 @@ managerRouter.use(auth, roles("manager"), managerStore, (req, res, next) => {
 managerRouter.get("/orders", async (req, res) => {
   const canViewCustomerContact = req.user.canViewCustomerContact === true;
   const fields =
-    "number items delivery.address delivery.region total paymentStatus status tracking createdAt";
+    "number items delivery.address delivery.region total method paymentStatus status tracking receivedAt receiptComment createdAt";
   const orders = await Order.find({ store: req.store._id })
     .select(
       canViewCustomerContact
@@ -302,34 +315,38 @@ managerRouter.get("/orders", async (req, res) => {
     orders.map((order) => managerOrderView(order, canViewCustomerContact)),
   );
 });
-managerRouter.patch("/orders/:id/status", async (req, res) => {
-  const { status } = z
-    .object({
-      status: z.enum([
-        "Confirmed",
-        "Processing",
-        "Ready for Delivery",
-        "Out for Delivery",
-        "Delivered",
-        "Cancelled",
-      ]),
-    })
-    .parse(req.body);
+export function orderUpdateInput(allowCancel = false) {
+  const allowed = ["Confirmed", "Processing", "Ready for Delivery", "Out for Delivery", "Delivered"];
+  if (allowCancel) allowed.push("Cancelled");
+  return z.object({
+    status: z.enum(allowed).optional(),
+    note: z.string().trim().max(500).default(""),
+  }).refine((value) => value.status || value.note, "Choose a status or enter a progress comment.");
+}
+export async function changeOrderStatus(orderId, status, storeId, note = "", actorRole) {
   const order = await Order.findOne({
-    _id: id(req.params.id),
-    store: req.store._id,
+    _id: id(orderId),
+    ...(storeId ? { store: storeId } : {}),
   });
   assert(order, 404, "Order not found.");
+  const tracking = (value) => ({ status: value, fromStatus: order.status, at: new Date(), ...(note ? { note } : {}), ...(actorRole ? { actorRole } : {}) });
+  if (!status) {
+    const updated = await Order.findOneAndUpdate(
+      { _id: order._id, status: order.status, ...(storeId ? { store: storeId } : {}) },
+      { $push: { tracking: tracking(order.status) } },
+      { new: true, runValidators: true },
+    );
+    assert(updated, 409, "Order has changed. Try again.");
+    return updated;
+  }
   assert(
     steps[order.status]?.includes(status),
     409,
     "Invalid order status transition.",
   );
   if (status === "Cancelled") {
-    const cancelled = await cancelOrder(order);
-    return res.json(
-      managerOrderView(cancelled, req.user.canViewCustomerContact === true),
-    );
+    assert(!note, 400, "Cancel the order first, then add a separate comment.");
+    return cancelOrder(order);
   }
   assert(!order.cancelLock, 409, "Cancellation is being processed.");
   assert(
@@ -355,7 +372,7 @@ managerRouter.patch("/orders/:id/status", async (req, res) => {
       },
       {
         $set: changes,
-        $push: { tracking: { status, at: new Date() } },
+        $push: { tracking: tracking(status) },
       },
       {
         new: true,
@@ -393,6 +410,11 @@ managerRouter.patch("/orders/:id/status", async (req, res) => {
     }
     return updatedOrder;
   });
+  return updated;
+}
+managerRouter.patch("/orders/:id/status", async (req, res) => {
+  const { status, note } = orderUpdateInput(true).parse(req.body);
+  const updated = await changeOrderStatus(req.params.id, status, req.store._id, note, "manager");
   res.json(managerOrderView(updated, req.user.canViewCustomerContact === true));
 });
 const callbacks = Router();

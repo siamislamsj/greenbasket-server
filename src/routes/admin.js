@@ -12,6 +12,7 @@ import {
 } from "../models.js";
 import { assert, id, transaction } from "../utils.js";
 import { productInput } from "./catalog.js";
+import { changeOrderStatus, orderUpdateInput } from "./orders.js";
 const router = Router();
 router.use(auth, roles("admin"));
 router.get("/users", async (req, res) =>
@@ -203,6 +204,11 @@ router.get("/orders", async (req, res) => {
       .sort("-createdAt")
       .limit(500),
   );
+});
+router.patch("/orders/:id/status", async (req, res) => {
+  const { status, note } = orderUpdateInput().parse(req.body);
+  const updated = await changeOrderStatus(req.params.id, status, undefined, note, "admin");
+  res.json(updated);
 });
 router.get("/transactions", async (req, res) => {
   const status = z

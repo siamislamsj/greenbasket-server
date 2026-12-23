@@ -6,6 +6,7 @@ import { z } from "zod";
 import { Category, Store, Product, Media, Review } from "../models.js";
 import { auth, roles, managerStore } from "../auth.js";
 import { assert, id, escapeRegex } from "../utils.js";
+import { searchAlias } from "../searchAliases.js";
 const router = Router();
 const objectId = z
   .string()
@@ -84,34 +85,39 @@ router.get("/products", async (req, res) => {
     where.category = filters.category;
   }
   if (filters.search) {
-    const searchPattern = new RegExp(escapeRegex(filters.search), "i");
-    const [matchingCategories, matchingStores] = await Promise.all([
-      Category.find({
-        name: searchPattern,
-      }).distinct("_id"),
-      Store.find({
-        name: searchPattern,
-        active: true,
-      }).distinct("_id"),
-    ]);
-    where.$or = [
-      {
-        name: searchPattern,
-      },
-      {
-        description: searchPattern,
-      },
-      {
-        category: {
-          $in: matchingCategories,
+    const alias = searchAlias(filters.search);
+    const searchPattern = new RegExp(escapeRegex(alias?.term || filters.search.trim()), "i");
+    if (alias?.nameOnly) {
+      where.name = searchPattern;
+    } else {
+      const [matchingCategories, matchingStores] = await Promise.all([
+        Category.find({
+          name: searchPattern,
+        }).distinct("_id"),
+        Store.find({
+          name: searchPattern,
+          active: true,
+        }).distinct("_id"),
+      ]);
+      where.$or = [
+        {
+          name: searchPattern,
         },
-      },
-      {
-        store: {
-          $in: matchingStores,
+        {
+          description: searchPattern,
         },
-      },
-    ];
+        {
+          category: {
+            $in: matchingCategories,
+          },
+        },
+        {
+          store: {
+            $in: matchingStores,
+          },
+        },
+      ];
+    }
   }
   if (filters.available === "true") {
     where.stock = {

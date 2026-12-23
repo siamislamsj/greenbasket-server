@@ -273,9 +273,10 @@ export async function releaseBatch(batchId, status = "Cancelled") {
             session,
           },
         );
+      const fromStatus = order.status;
       order.status = "Cancelled";
       order.cancelledAt = new Date();
-      order.tracking.push({ status: "Cancelled", at: order.cancelledAt });
+      order.tracking.push({ status: "Cancelled", fromStatus, at: order.cancelledAt });
       await order.save({
         session,
       });
