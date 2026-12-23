@@ -29,6 +29,7 @@ export function issue(res, user) {
   });
 }
 export const auth = async (req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
   let decoded;
   try {
     decoded = jwt.verify(req.cookies.gb_session, config.jwt, {

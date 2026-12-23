@@ -4,10 +4,11 @@ import crypto from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
 import nodemailer from "nodemailer";
 import { z } from "zod";
-import { User, Store } from "../models.js";
+import { User, Store, Media } from "../models.js";
 import { auth, issue, publicUser } from "../auth.js";
 import { assert, transaction } from "../utils.js";
 import { config, cookieOptions } from "../config.js";
+import { upload, imageType } from "./catalog.js";
 const router = Router();
 const email = z
   .string()
@@ -59,18 +60,19 @@ async function createAccount(data, session) {
   }
   return account;
 }
-router.post("/register", async (req, res) => {
+router.post("/register", upload.single("image"), async (req, res) => {
   const formData = register.parse(req.body);
   const password = await bcrypt.hash(formData.password, 12);
-  await transaction((session) =>
-    createAccount(
-      {
-        ...formData,
-        password,
-      },
-      session,
-    ),
-  );
+  const buffer = req.file?.buffer;
+  const contentType = buffer ? imageType(buffer) : null;
+  await transaction(async (session) => {
+    const account = await createAccount({ ...formData, password }, session);
+    if (buffer) {
+      const [media] = await Media.create([{ data: buffer, contentType, owner: account._id }], { session });
+      account.photo = "/api/media/" + media._id;
+      await account.save({ session });
+    }
+  });
   res.status(201).json({
     message: "Account created. Please log in.",
   });
@@ -151,6 +153,7 @@ router.post("/google", async (req, res) => {
 });
 router.get("/me", auth, (req, res) => res.json(publicUser(req.user)));
 router.post("/logout", (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   res.clearCookie("gb_session", cookieOptions);
   res.json({
     message: "Signed out.",
@@ -160,7 +163,7 @@ router.patch("/profile", auth, async (req, res) => {
   const formData = z
     .object({
       name,
-      photo,
+      photo: z.union([photo, z.string().regex(/^\/api\/media\/[a-f0-9]{24}$/)]),
     })
     .parse(req.body);
   const account = await User.findByIdAndUpdate(

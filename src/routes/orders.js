@@ -14,7 +14,9 @@ import {
 const customerRouter = Router();
 customerRouter.use(auth, roles("customer"));
 const code = z.string().trim().max(24).optional();
+const region = z.enum(["dhaka", "outside-dhaka"]).default("dhaka");
 const delivery = z.object({
+  region,
   name: z.string().trim().min(2).max(100),
   phone: z
     .string()
@@ -23,7 +25,7 @@ const delivery = z.object({
   address: z.string().trim().min(8).max(500),
 });
 customerRouter.post("/checkout/quote", async (req, res) =>
-  res.json(await quote(req.user._id, code.parse(req.body.coupon))),
+  res.json(await quote(req.user._id, code.parse(req.body.coupon), null, region.parse(req.body.region))),
 );
 customerRouter.post("/checkout", async (req, res) => {
   const checkoutData = z
@@ -71,7 +73,7 @@ customerRouter.get("/orders/:id/receipt", async (req, res) => {
     _id: id(req.params.id),
     customer: req.user._id,
   }).select(
-    "number storeName delivery items subtotal discount deliveryFee total method paymentStatus status createdAt",
+    "number storeName delivery items subtotal discount deliveryFee total method paymentStatus status tracking createdAt",
   );
   assert(order, 404, "Order not found.");
   res.set("Cache-Control", "private, no-store");
@@ -164,6 +166,7 @@ async function cancelOrder(orderValue) {
         },
       },
       {
+        $push: { tracking: { status: "Cancelled", at: new Date() } },
         $set: {
           status: "Cancelled",
           cancelLock: false,
@@ -259,7 +262,7 @@ customerRouter.patch("/orders/:id/cancel", async (req, res) => {
   res.json(await cancelOrder(order));
 });
 function managerOrderView(order, canViewCustomerContact) {
-  const delivery = { address: order.delivery?.address };
+  const delivery = { address: order.delivery?.address, region: order.delivery?.region };
   if (canViewCustomerContact) {
     delivery.name = order.delivery?.name;
     delivery.phone = order.delivery?.phone;
@@ -273,6 +276,7 @@ function managerOrderView(order, canViewCustomerContact) {
     total: order.total,
     paymentStatus: order.paymentStatus,
     status: order.status,
+    tracking: order.tracking,
     createdAt: order.createdAt,
   };
 }
@@ -286,7 +290,7 @@ managerRouter.use(auth, roles("manager"), managerStore, (req, res, next) => {
 managerRouter.get("/orders", async (req, res) => {
   const canViewCustomerContact = req.user.canViewCustomerContact === true;
   const fields =
-    "number items delivery.address total paymentStatus status createdAt";
+    "number items delivery.address delivery.region total paymentStatus status tracking createdAt";
   const orders = await Order.find({ store: req.store._id })
     .select(
       canViewCustomerContact
@@ -351,6 +355,7 @@ managerRouter.patch("/orders/:id/status", async (req, res) => {
       },
       {
         $set: changes,
+        $push: { tracking: { status, at: new Date() } },
       },
       {
         new: true,

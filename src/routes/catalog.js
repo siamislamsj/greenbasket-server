@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { Router } from "express";
 import multer from "multer";
+import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { Category, Store, Product, Media, Review } from "../models.js";
 import { auth, roles, managerStore } from "../auth.js";
@@ -264,15 +265,14 @@ router.get("/media/:id", async (req, res) => {
 });
 const managerRouter = Router();
 managerRouter.use(auth, roles("manager"), managerStore);
-const upload = multer({
+export const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: 2 * 1024 * 1024,
     files: 1,
   },
 });
-managerRouter.post("/upload", upload.single("image"), async (req, res) => {
-  const buffer = req.file?.buffer;
+export function imageType(buffer) {
   assert(buffer, 400, "Select an image.");
   let type =
     buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255
@@ -286,6 +286,11 @@ managerRouter.post("/upload", upload.single("image"), async (req, res) => {
           ? "image/webp"
           : null;
   assert(type, 400, "Only JPEG, PNG or WebP images are allowed.");
+  return type;
+}
+const saveImage = async (req, res) => {
+  const buffer = req.file?.buffer;
+  const type = imageType(buffer);
   const uploadedImage = await Media.create({
     data: buffer,
     contentType: type,
@@ -294,7 +299,10 @@ managerRouter.post("/upload", upload.single("image"), async (req, res) => {
   res.status(201).json({
     url: "/api/media/" + uploadedImage._id,
   });
-});
+};
+const uploadLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30 });
+router.post("/media", auth, uploadLimit, upload.single("image"), saveImage);
+managerRouter.post("/upload", uploadLimit, upload.single("image"), saveImage);
 managerRouter.get("/products", async (req, res) =>
   res.json(
     await populated(

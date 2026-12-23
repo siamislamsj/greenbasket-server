@@ -11,6 +11,7 @@ import {
   Coupon,
 } from "../models.js";
 import { assert, id, transaction } from "../utils.js";
+import { productInput } from "./catalog.js";
 const router = Router();
 router.use(auth, roles("admin"));
 router.get("/users", async (req, res) =>
@@ -126,6 +127,27 @@ router.get("/products", async (req, res) =>
       .limit(500),
   ),
 );
+async function adminProductData(body) {
+  const data = productInput.parse(body);
+  const store = id(body.store);
+  assert(await Store.exists({ _id: store, active: true }), 400, "Choose an active store.");
+  assert(await Category.exists({ _id: data.category }), 400, "Category not found.");
+  return { ...data, store };
+}
+router.post("/products", async (req, res) => {
+  const data = await adminProductData(req.body);
+  res.status(201).json(await Product.create(data));
+});
+router.patch("/products/:id", async (req, res) => {
+  const data = await adminProductData(req.body);
+  const product = await Product.findOneAndUpdate(
+    { _id: id(req.params.id), active: true },
+    { $set: data },
+    { new: true, runValidators: true },
+  );
+  assert(product, 404, "Product not found.");
+  res.json(product);
+});
 router.delete("/products/:id", async (req, res) => {
   assert(
     await Product.findByIdAndUpdate(id(req.params.id), {
@@ -140,7 +162,7 @@ router.delete("/products/:id", async (req, res) => {
 });
 const category = z.object({
   name: z.string().trim().min(2).max(60),
-  image: z.string().max(1000).default(""),
+  image: z.string().max(1500).refine((value) => !value || /^https:\/\//.test(value) || /^\/api\/media\/[a-f0-9]{24}$/.test(value) || /^\/images\/[a-z0-9-]+\.jpg$/.test(value), "Choose an uploaded image or HTTPS image URL").default(""),
 });
 router.post("/categories", async (req, res) =>
   res.status(201).json(await Category.create(category.parse(req.body))),

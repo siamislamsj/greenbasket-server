@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { Cart, Product, Store, Coupon, Order, Payment } from "../models.js";
 import { assert, money, transaction } from "../utils.js";
 import { config } from "../config.js";
-const deliveryPerStore = config.deliveryFee;
+export const deliveryRates = () => ({ dhaka: config.deliveryFee, "outside-dhaka": config.outsideDeliveryFee });
 export function effectivePrice(product) {
   if (product.salePrice > 0) {
     return product.salePrice;
@@ -11,7 +11,9 @@ export function effectivePrice(product) {
   return product.price;
 }
 
-export function calculateTotals(groups, percent = 0) {
+export function calculateTotals(groups, percent = 0, region = "dhaka") {
+  const deliveryPerStore = deliveryRates()[region];
+  assert(deliveryPerStore !== undefined, 400, "Choose a valid delivery region.");
   const totals = [];
 
   for (const group of groups) {
@@ -37,7 +39,7 @@ export function calculateTotals(groups, percent = 0) {
   return totals;
 }
 
-export async function quote(user, code, session) {
+export async function quote(user, code, session, region = "dhaka") {
   const cart = await Cart.find({
     user,
   })
@@ -88,11 +90,13 @@ export async function quote(user, code, session) {
     }).session(session || null);
     assert(coupon, 400, "Coupon is invalid, expired or used up.");
   }
-  const groups = calculateTotals([...byStore.values()], coupon?.percent || 0);
+  const groups = calculateTotals([...byStore.values()], coupon?.percent || 0, region);
   const sum = (key) =>
     money(groups.reduce((total, storeGroup) => total + storeGroup[key], 0));
   return {
     groups,
+    region,
+    deliveryRates: deliveryRates(),
     subtotal: sum("subtotal"),
     discount: sum("discount"),
     deliveryFee: sum("deliveryFee"),
@@ -129,7 +133,7 @@ export async function clearPurchased(user, lines, session) {
 }
 export async function createBatch(user, delivery, method, code) {
   return transaction(async (session) => {
-    const orderQuote = await quote(user, code, session);
+    const orderQuote = await quote(user, code, session, delivery.region);
     if (orderQuote.coupon) {
       const coupon = await Coupon.findOneAndUpdate(
         {
@@ -205,6 +209,7 @@ export async function createBatch(user, delivery, method, code) {
         customer: user,
         batch: batch._id,
         delivery,
+        tracking: [{ status: "Pending", at: new Date() }],
         method,
         paymentStatus: "Unpaid",
       })),
@@ -270,6 +275,7 @@ export async function releaseBatch(batchId, status = "Cancelled") {
         );
       order.status = "Cancelled";
       order.cancelledAt = new Date();
+      order.tracking.push({ status: "Cancelled", at: order.cancelledAt });
       await order.save({
         session,
       });
